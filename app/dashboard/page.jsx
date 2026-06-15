@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { UserButton } from "@clerk/nextjs";
 import { currentUser } from "@clerk/nextjs/server";
 import TrackerApp from "@/components/TrackerApp";
@@ -19,8 +20,14 @@ export default async function DashboardPage() {
   return (
     <>
       <div className="account-bar">
-        <span>{displayName}</span>
-        <UserButton afterSignOutUrl="/" />
+        <nav className="account-nav" aria-label="Account navigation">
+          <Link href="/dashboard" aria-current="page">Ledger</Link>
+          <Link href="/wallet">Wallet activity</Link>
+        </nav>
+        <div className="account-user">
+          <span>{displayName}</span>
+          <UserButton afterSignOutUrl="/" />
+        </div>
       </div>
       <TrackerApp />
     </>
