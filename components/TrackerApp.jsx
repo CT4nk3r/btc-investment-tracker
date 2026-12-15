@@ -689,7 +689,7 @@ function Stat({ icon, label, value, tone }) {
 
 function Holdings({ balances, rates, lots, baseCurrency, isLoading }) {
   const visible = Object.entries(balances)
-    .filter(([asset, amount]) => !INTERNAL_ASSETS.includes(asset) && Math.abs(amount) > 0.00000001)
+    .filter(([asset, amount]) => !INTERNAL_ASSETS.includes(asset) && amount > 0.00000001)
     .sort(([a], [b]) => (a === "BTC" ? -1 : b === "BTC" ? 1 : a.localeCompare(b)));
 
   if (isLoading) return <p className="empty">Loading holdings...</p>;
@@ -936,7 +936,7 @@ function valuePortfolio(balances, rates, baseCurrency) {
   if (!rates) return null;
   return {
     value: Object.entries(balances)
-      .filter(([asset]) => !INTERNAL_ASSETS.includes(asset))
+      .filter(([asset, amount]) => !INTERNAL_ASSETS.includes(asset) && amount > 0.00000001)
       .reduce((sum, [asset, amount]) => sum + (valueAsset(asset, amount, rates, baseCurrency) || 0), 0),
   };
 }

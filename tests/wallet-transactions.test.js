@@ -199,6 +199,84 @@ describe("wallet transaction normalization", () => {
     ]);
   });
 
+  it("treats bridged Polygon USDC.e as USDC and nets same-asset conversions", () => {
+    const rows = walletTransactionToLedgerRows(
+      {
+        hash: "0xwrap",
+        timestamp: "2026-06-05T12:00:00.000Z",
+        status: "success",
+        summary: "Swapped 58.174182 USDC for 57.479342 USDC.E",
+        sentAssets: [
+          {
+            amount: "58.174182",
+            symbol: "USDC",
+            contractAddress: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+          },
+        ],
+        receivedAssets: [
+          {
+            amount: "57.479342",
+            symbol: "USDC.E",
+            contractAddress: "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174",
+          },
+        ],
+        fee: null,
+      },
+      "polygon",
+    );
+
+    expect(rows).toEqual([
+      expect.objectContaining({
+        id: "wallet:polygon:0xwrap:sent-0",
+        sellAmount: 0.69484,
+        sellAsset: "USDC",
+        buyAsset: "EXTERNAL_WALLET",
+      }),
+    ]);
+  });
+
+  it("does not import one side of a swap with an unsupported asset or spoofed token", () => {
+    expect(
+      walletTransactionToLedgerRows(
+        {
+          hash: "0xpartialswap",
+          timestamp: "2026-06-05T12:00:00.000Z",
+          status: "success",
+          sentAssets: [
+            {
+              amount: "10",
+              symbol: "USDC",
+              contractAddress: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+            },
+          ],
+          receivedAssets: [{ amount: "1", symbol: "NFT" }],
+          fee: null,
+        },
+        "polygon",
+      ),
+    ).toEqual([]);
+
+    expect(
+      walletTransactionToLedgerRows(
+        {
+          hash: "0xspoofed",
+          timestamp: "2026-06-05T12:00:00.000Z",
+          status: "success",
+          sentAssets: [],
+          receivedAssets: [
+            {
+              amount: "1000",
+              symbol: "USDC",
+              contractAddress: "0x000000000000000000000000000000000000dead",
+            },
+          ],
+          fee: null,
+        },
+        "polygon",
+      ),
+    ).toEqual([]);
+  });
+
   it("does not import failed or unsupported wallet activity", () => {
     expect(
       walletTransactionToLedgerRows(
