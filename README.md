@@ -44,9 +44,14 @@ Run the Playwright command while the dev server is running.
 
 ## Wallet Explorer Provider
 
-Wallet activity uses Blockscout's public server-side API and does not require an additional API key. Provider calls are made only from `/api/wallet-transactions`; the browser never calls the explorer directly.
+Wallet activity calls explorer APIs only from `/api/wallet-transactions`; the browser never calls the explorer directly. By default it uses Blockscout's public API. When a public Blockscout host returns a Cloudflare challenge, the server falls back to a public reader (`r.jina.ai`) to retrieve the same JSON response. This requires no configuration, but it adds an external relay to the request path.
 
-The provider is isolated in `lib/wallet-provider.js`, so a keyed Etherscan or another explorer adapter can be added later without changing the UI's normalized transaction model.
+For reliable lookups without the public reader fallback, add one of these optional environment variables:
+
+- `BLOCKSCOUT_API_KEY` — uses the keyed Blockscout API (`https://api.blockscout.com/{chainId}/api/v2`).
+- `ETHERSCAN_API_KEY` — uses Etherscan API V2 (`https://api.etherscan.io/v2/api`) for all four supported chains.
+
+Check your provider's plan for Base coverage; providers treat Base as a paid chain. The provider is isolated in `lib/wallet-provider.js`, so other explorer adapters can be added without changing the UI's normalized transaction model.
 
 Current limitations:
 

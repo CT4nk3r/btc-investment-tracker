@@ -23,7 +23,7 @@ NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL=/dashboard
 DATABASE_URL=
 ```
 
-Wallet transaction history uses Blockscout's public API, so there is no additional required environment variable or secret for the current provider. If a keyed explorer provider is added later, keep its API key server-side and configure it for Preview and Production environments.
+Wallet transaction history uses Blockscout's public API by default, so there is no required environment variable. Public Blockscout instances can block server-side requests with a Cloudflare challenge, especially on Polygon, Base, and Arbitrum; when that happens the server falls back to the public `r.jina.ai` reader. Set `BLOCKSCOUT_API_KEY` or `ETHERSCAN_API_KEY` to use a keyed explorer provider directly instead. Verify that your plan covers Base if you need Base activity. Keep explorer API keys server-side and configure them for Preview and Production environments.
 
 ## Database
 
