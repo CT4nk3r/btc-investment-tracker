@@ -63,6 +63,7 @@ Current limitations:
 
 - JSON export is the canonical backup format.
 - CSV export is for spreadsheets and tax/accounting workflows.
+- CSV and JSON exports retrieve every eligible ledger record from the database in paginated batches (never just the currently loaded table), preserve exact decimal quantities, and report exported vs. expected record counts plus duplicate checks so incomplete exports are rejected or flagged.
 - Tax CSV adds source type, chain, transaction hash, explorer URL, UTC timestamp, asset flows, and unit-price columns for accountant review.
 - Evidence JSON includes all ledger records, source links, calculation methodology, current holdings and basis summary, the export-time rate snapshot, and a SHA-256 integrity fingerprint.
 - Import supports JSON backups, older raw JSON ledger arrays, and CSV files exported by the app.

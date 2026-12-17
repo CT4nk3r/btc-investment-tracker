@@ -22,7 +22,6 @@ import {
 } from "lucide-react";
 import {
   ASSETS,
-  BACKUP_SCHEMA_VERSION,
   BASE_CURRENCY_KEY,
   COINGECKO_IDS,
   FIAT,
@@ -31,8 +30,6 @@ import {
   STABLES,
   STORAGE_KEY,
   buildImportPreview,
-  cleanExportRow,
-  csvCell,
   formatAmount,
   formatCurrency,
   normalizeImportedRows,
@@ -42,6 +39,7 @@ import {
 } from "@/lib/ledger";
 import { readJsonResponse } from "@/lib/http";
 import { calculateLots, summarizeLotBasis } from "@/lib/cost-basis";
+import { collectAllPages } from "@/lib/export";
 import { buildTaxEvidence, taxEvidenceCsv, withIntegrityFingerprint } from "@/lib/tax-export";
 import {
   btcEquivalentBuyCount,
@@ -60,6 +58,8 @@ export default function TrackerApp() {
   const [manual, setManual] = useState(null);
   const [importPreview, setImportPreview] = useState(null);
   const [importError, setImportError] = useState("");
+  const [exportNotice, setExportNotice] = useState(null);
+  const [isExporting, setIsExporting] = useState(false);
   const [legacyRows, setLegacyRows] = useState([]);
   const [isSaving, setIsSaving] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -90,14 +90,33 @@ export default function TrackerApp() {
     refreshRates();
   }, []);
 
+  async function fetchCompleteLedgerRows() {
+    const result = await collectAllPages(async ({ cursor, limit, page }) => {
+      const params = new URLSearchParams({ limit: String(limit), page: String(page) });
+      if (cursor) params.set("cursor", cursor);
+      const response = await fetch(`/api/ledger?${params}`, { cache: "no-store" });
+      const data = (await readJsonResponse(response)) || {};
+      if (!response.ok) throw new Error(data.error || "Could not load ledger");
+      return data;
+    });
+    if (result.duplicateCount > 0) {
+      throw new Error(
+        `Ledger pagination returned ${result.duplicateCount} duplicate record${result.duplicateCount === 1 ? "" : "s"}.`,
+      );
+    }
+    if (!result.complete) {
+      throw new Error(
+        `Incomplete ledger retrieval: received ${result.recordCount.toLocaleString()} of ${result.expectedRowCount.toLocaleString()} eligible records.`,
+      );
+    }
+    return sortRows(result.rows);
+  }
+
   async function refreshLedger() {
     setIsLoadingRows(true);
     setServerError("");
     try {
-      const response = await fetch("/api/ledger", { cache: "no-store" });
-      const data = (await readJsonResponse(response)) || {};
-      if (!response.ok) throw new Error(data.error || "Could not load ledger");
-      setRows(sortRows(data.rows || []));
+      setRows(await fetchCompleteLedgerRows());
     } catch (error) {
       setServerError(error.message || "Could not load ledger");
     } finally {
@@ -245,68 +264,124 @@ export default function TrackerApp() {
     }
   }
 
+  async function exportFromServer(format) {
+    setIsExporting(true);
+    setExportNotice(null);
+    try {
+      const response = await fetch(`/api/ledger/export?format=${format}`, { cache: "no-store" });
+      if (!response.ok) {
+        const data = (await readJsonResponse(response)) || {};
+        throw new Error(data.error || `${format.toUpperCase()} export failed`);
+      }
+
+      const exportedCount = Number(response.headers.get("X-Export-Record-Count"));
+      const expectedCount = Number(response.headers.get("X-Export-Expected-Count"));
+      const duplicateCount = Number(response.headers.get("X-Export-Duplicate-Count"));
+      const complete = response.headers.get("X-Export-Complete") === "true";
+
+      if (
+        !Number.isFinite(exportedCount) ||
+        !Number.isFinite(expectedCount) ||
+        !Number.isFinite(duplicateCount) ||
+        !complete ||
+        exportedCount !== expectedCount ||
+        duplicateCount > 0
+      ) {
+        throw new Error(
+          `Export integrity check failed: ${Number.isFinite(exportedCount) ? exportedCount.toLocaleString() : "unknown"} exported vs ${Number.isFinite(expectedCount) ? expectedCount.toLocaleString() : "unknown"} expected${duplicateCount > 0 ? `, ${duplicateCount.toLocaleString()} duplicates` : ""}.`,
+        );
+      }
+
+      const text = await response.text();
+      if (format === "json") {
+        const parsed = JSON.parse(text);
+        if (!Array.isArray(parsed.rows) || parsed.rows.length !== exportedCount) {
+          throw new Error(
+            `JSON export integrity check failed: file contains ${parsed.rows?.length ?? "unknown"} rows but expected ${exportedCount.toLocaleString()}.`,
+          );
+        }
+      }
+
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      const extension = format === "csv" ? "csv" : "json";
+      const contentType = format === "csv" ? "text/csv;charset=utf-8" : "application/json";
+      download(`btc-investment-tracker-${dateStamp}.${extension}`, text, contentType);
+      setExportNotice({
+        type: "success",
+        message: `Exported ${exportedCount.toLocaleString()} of ${expectedCount.toLocaleString()} eligible transactions to ${format.toUpperCase()}. Integrity verified with no duplicates.`,
+      });
+    } catch (error) {
+      setExportNotice({
+        type: "error",
+        message: error.message || `${format.toUpperCase()} export failed.`,
+      });
+    } finally {
+      setIsExporting(false);
+    }
+  }
+
   function exportJson() {
-    const backup = {
-      app: "btc-investment-tracker",
-      schemaVersion: BACKUP_SCHEMA_VERSION,
-      exportedAt: new Date().toISOString(),
-      rowCount: rows.length,
-      ratesUpdatedAt: rates?.updatedAt || null,
-      rows: rows.map(cleanExportRow),
-    };
-    download(`btc-investment-tracker-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(backup, null, 2), "application/json");
+    return exportFromServer("json");
   }
 
   function exportCsv() {
-    const header = [
-      "id",
-      "date",
-      "buy_amount",
-      "buy_asset",
-      "sell_amount",
-      "sell_asset",
-      "unit_price",
-      "note",
-      "raw",
-      "created_at",
-      "source_metadata",
-    ];
-    const body = rows.map((row) =>
-      [
-        row.id,
-        row.date,
-        row.buyAmount,
-        row.buyAsset,
-        row.sellAmount,
-        row.sellAsset,
-        row.sellAmount / row.buyAmount,
-        row.note,
-        row.raw,
-        row.createdAt,
-        JSON.stringify(row.sourceMetadata || {}),
-      ]
-        .map(csvCell)
-        .join(","),
-    );
-    download(`btc-investment-tracker-${new Date().toISOString().slice(0, 10)}.csv`, [header.join(","), ...body].join("\n"), "text/csv;charset=utf-8");
+    return exportFromServer("csv");
   }
 
-  function exportTaxCsv() {
-    const evidence = buildTaxEvidence({ rows, rates, baseCurrency });
-    download(
-      `btc-investment-tracker-tax-records-${new Date().toISOString().slice(0, 10)}.csv`,
-      taxEvidenceCsv(evidence),
-      "text/csv;charset=utf-8",
-    );
+  async function exportTaxCsv() {
+    setIsExporting(true);
+    setExportNotice(null);
+    try {
+      const completeRows = await fetchCompleteLedgerRows();
+      const evidence = buildTaxEvidence({ rows: completeRows, rates, baseCurrency });
+      if (evidence.records.length !== completeRows.length) {
+        throw new Error(
+          `Tax CSV integrity check failed: ${evidence.records.length.toLocaleString()} exported vs ${completeRows.length.toLocaleString()} expected.`,
+        );
+      }
+      download(
+        `btc-investment-tracker-tax-records-${new Date().toISOString().slice(0, 10)}.csv`,
+        taxEvidenceCsv(evidence),
+        "text/csv;charset=utf-8",
+      );
+      setExportNotice({
+        type: "success",
+        message: `Exported ${evidence.records.length.toLocaleString()} of ${completeRows.length.toLocaleString()} eligible transactions to Tax CSV.`,
+      });
+    } catch (error) {
+      setExportNotice({ type: "error", message: error.message || "Tax CSV export failed." });
+    } finally {
+      setIsExporting(false);
+    }
   }
 
   async function exportTaxEvidence() {
-    const evidence = await withIntegrityFingerprint(buildTaxEvidence({ rows, rates, baseCurrency }));
-    download(
-      `btc-investment-tracker-tax-evidence-${new Date().toISOString().slice(0, 10)}.json`,
-      JSON.stringify(evidence, null, 2),
-      "application/json",
-    );
+    setIsExporting(true);
+    setExportNotice(null);
+    try {
+      const completeRows = await fetchCompleteLedgerRows();
+      const evidence = await withIntegrityFingerprint(
+        buildTaxEvidence({ rows: completeRows, rates, baseCurrency }),
+      );
+      if (evidence.document.recordCount !== completeRows.length) {
+        throw new Error(
+          `Evidence JSON integrity check failed: ${evidence.document.recordCount.toLocaleString()} exported vs ${completeRows.length.toLocaleString()} expected.`,
+        );
+      }
+      download(
+        `btc-investment-tracker-tax-evidence-${new Date().toISOString().slice(0, 10)}.json`,
+        JSON.stringify(evidence, null, 2),
+        "application/json",
+      );
+      setExportNotice({
+        type: "success",
+        message: `Exported ${evidence.document.recordCount.toLocaleString()} of ${completeRows.length.toLocaleString()} eligible transactions to Evidence JSON.`,
+      });
+    } catch (error) {
+      setExportNotice({ type: "error", message: error.message || "Evidence JSON export failed." });
+    } finally {
+      setIsExporting(false);
+    }
   }
 
   function importFile(event) {
@@ -489,19 +564,19 @@ export default function TrackerApp() {
             <span>Tax exports include source links, UTC timestamps, methodology, rates, and integrity metadata</span>
           </div>
           <div className="actions">
-            <button onClick={exportCsv}>
+            <button onClick={exportCsv} disabled={isExporting}>
               <FileSpreadsheet size={16} />
               CSV
             </button>
-            <button onClick={exportJson}>
+            <button onClick={exportJson} disabled={isExporting}>
               <FileJson size={16} />
               JSON
             </button>
-            <button onClick={exportTaxCsv}>
+            <button onClick={exportTaxCsv} disabled={isExporting}>
               <FileCheck2 size={16} />
               Tax CSV
             </button>
-            <button onClick={exportTaxEvidence}>
+            <button onClick={exportTaxEvidence} disabled={isExporting}>
               <FileCheck2 size={16} />
               Evidence JSON
             </button>
@@ -512,6 +587,12 @@ export default function TrackerApp() {
             </label>
           </div>
         </div>
+        {exportNotice ? (
+          <div className={exportNotice.type === "error" ? "import-alert" : "export-notice"}>
+            {exportNotice.type === "error" ? <AlertTriangle size={17} /> : <CheckCircle2 size={17} />}
+            <span>{exportNotice.message}</span>
+          </div>
+        ) : null}
         {importError ? (
           <div className="import-alert">
             <AlertTriangle size={17} />
