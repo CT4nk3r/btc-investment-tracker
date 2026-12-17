@@ -43,9 +43,6 @@ function validateInput({ address, chain, startDate, endDate }) {
   const start = new Date(`${startDate}T00:00:00.000Z`);
   const end = new Date(`${endDate}T23:59:59.999Z`);
   if (start > end) throw inputError("Start date must be on or before end date.");
-
-  const days = (end - start) / 86_400_000;
-  if (days > 366) throw inputError("Choose a date range of 366 days or less.");
 }
 
 function isDate(value) {

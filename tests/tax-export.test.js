@@ -63,6 +63,27 @@ describe("tax evidence export", () => {
     expect(csv).toContain('"Swapped 100 USDC for 0.00164219 WBTC"');
   });
 
+  it("excludes unresolved negative balances from holdings", () => {
+    const evidence = buildTaxEvidence({
+      rows: [
+        ...rows,
+        {
+          id: "wallet:polygon:0xdef:sent-0",
+          date: "2026-06-06",
+          createdAt: "2026-06-06T12:00:00.000Z",
+          buyAmount: 10,
+          buyAsset: "EXTERNAL_WALLET",
+          sellAmount: 10,
+          sellAsset: "USDC",
+          raw: "Sent 10 USDC",
+          note: "",
+        },
+      ],
+    });
+
+    expect(evidence.summary.holdings.map((holding) => holding.asset)).toEqual(["WBTC"]);
+  });
+
   it("adds an integrity fingerprint to the evidence package", async () => {
     const evidence = await withIntegrityFingerprint(buildTaxEvidence({ rows }));
     expect(evidence.integrity).toMatchObject({ algorithm: "SHA-256" });

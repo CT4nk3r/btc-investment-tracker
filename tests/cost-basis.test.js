@@ -55,4 +55,16 @@ describe("cost basis", () => {
 
     expect(summarizeLotBasis(lots.pools.USDC)).toEqual({});
   });
+
+  it("does not leak external-wallet transfer basis into later deposits", () => {
+    const lots = calculateLots([
+      row("send-usdc", "2026-06-01", 40, "EXTERNAL_WALLET", 40, "USDC"),
+      row("receive-usdc", "2026-06-02", 25, "USDC", 25, "EXTERNAL_WALLET"),
+      row("buy-wbtc", "2026-06-03", 0.001, "WBTC", 25, "USDC"),
+    ]);
+
+    expect(summarizeLotBasis(lots.pools.USDC)).toEqual({});
+    expect(summarizeLotBasis(lots.pools.WBTC)).toEqual({ USDC: 25 });
+    expect(lots.pools.EXTERNAL_WALLET).toBeUndefined();
+  });
 });

@@ -20,12 +20,12 @@ import {
 } from "@/lib/wallet-transactions";
 
 const today = new Date().toISOString().slice(0, 10);
-const monthAgo = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+const defaultStartDate = "2020-01-01";
 
 export default function WalletTransactions() {
   const [address, setAddress] = useState("");
   const [chain, setChain] = useState("ethereum");
-  const [startDate, setStartDate] = useState(monthAgo);
+  const [startDate, setStartDate] = useState(defaultStartDate);
   const [endDate, setEndDate] = useState(today);
   const [transactions, setTransactions] = useState([]);
   const [meta, setMeta] = useState(null);
@@ -384,7 +384,5 @@ function validateSearch({ address, startDate, endDate }) {
   if (!isEvmAddress(address)) return "Enter a valid EVM wallet address.";
   if (!startDate || !endDate) return "Choose a start and end date.";
   if (startDate > endDate) return "Start date must be on or before end date.";
-  const days = (new Date(`${endDate}T00:00:00Z`) - new Date(`${startDate}T00:00:00Z`)) / 86_400_000;
-  if (days > 366) return "Choose a date range of 366 days or less.";
   return "";
 }
